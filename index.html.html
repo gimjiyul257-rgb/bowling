@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>스윙 볼링</title>
+<meta name="claude:search" content="아이폰을 볼링공처럼 쥐고 휘두르면 모션 센서로 공이 굴러가는 10프레임 볼링 게임입니다. 화면 위로 드래그해서도 던질 수 있습니다. 위에서 내려다본 레인 화면과 점수판이 있습니다. 모션 볼링, 스윙 볼링 게임으로도 부릅니다.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#e6edf1;--fg:#13222e;--card:#fff;--line:#c4d1da;--acc:#e8366d;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d1821;--fg:#e8f0f5;--card:#17262f;--line:#2a3d49}}
+:root[data-theme="dark"]{--bg:#0d1821;--fg:#e8f0f5;--card:#17262f;--line:#2a3d49}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font-family:-apple-system,"Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
+#app{display:flex;flex-direction:column;gap:6px;height:100%;max-width:480px;margin:0 auto;padding:8px 10px}
+header{display:flex;justify-content:space-between;align-items:baseline}
+header b{font-size:18px}
+#tot{font-size:22px;font-weight:800;color:var(--acc)}
+#sb{display:grid;grid-template-columns:repeat(9,1fr) 1.6fr;gap:3px}
+.f{background:var(--card);border:1px solid var(--line);border-radius:5px;text-align:center;padding:2px 1px}
+.f.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+.m{height:15px;font-size:11px;white-space:pre}
+.s{height:18px;font-weight:700;font-size:13px}
+canvas{flex:1;min-height:0;width:100%;object-fit:contain;touch-action:none}
+#msg{min-height:20px;text-align:center;font-weight:700;font-size:15px}
+#meter{height:8px;background:var(--line);border-radius:4px;overflow:hidden}
+#mb{display:block;height:100%;width:0;background:var(--acc)}
+#set{display:flex;justify-content:space-between;align-items:center;font-size:13px;gap:10px}
+#set input[type=range]{width:120px;vertical-align:middle}
+#hold{border:0;border-radius:14px;background:var(--acc);color:#fff;font-size:17px;font-weight:700;padding:18px 10px;touch-action:none;-webkit-tap-highlight-color:transparent}
+#hold.on{filter:brightness(.8);transform:scale(.98)}
+#ov{position:fixed;inset:0;background:rgba(5,12,18,.88);display:flex;align-items:center;justify-content:center;padding:20px;z-index:5}
+#ov[hidden]{display:none}
+#ov .c{background:var(--card);color:var(--fg);border-radius:16px;padding:22px;max-width:360px;width:100%}
+#ov h1{margin:0 0 10px;font-size:24px}
+#ov p{margin:6px 0;font-size:14px;line-height:1.5}
+#ov .w{color:var(--acc);font-weight:700}
+#go{margin-top:14px;width:100%;border:0;border-radius:12px;background:var(--acc);color:#fff;font-size:17px;font-weight:700;padding:14px}
+</style>
+</head>
+<body>
+<div id="app">
+  <header><b>스윙 볼링</b><span id="tot">0</span></header>
+  <div id="sb"></div>
+  <canvas id="cv"></canvas>
+  <div id="msg"></div>
+  <div id="meter"><i id="mb"></i></div>
+  <div id="set">
+    <label>시작 위치 <input id="pos" type="range" min="-70" max="70" value="0"></label>
+    <label><input id="inv" type="checkbox"> 좌우 반전</label>
+  </div>
+  <button id="hold">꾹 누른 채 스윙, 놓을 때 손 떼기</button>
+</div>
+<div id="ov">
+  <div class="c">
+    <h1 id="ovt">스윙 볼링</h1>
+    <div id="ovb">
+      <p>1. 폰을 세로로, 화면이 얼굴을 향하게 볼링공처럼 쥐세요.</p>
+      <p>2. 아래 버튼을 엄지로 누른 채 팔을 뒤로 뺐다가 앞으로 스윙하세요.</p>
+      <p>3. 공을 놓는 타이밍에 손가락을 떼면 던져집니다. 세게 휘두를수록 빠르고, 손목을 비틀면 휘어요.</p>
+      <p>센서가 안 되면 화면을 위로 빠르게 드래그해서 던질 수 있어요.</p>
+      <p class="w">폰을 놓치지 않게 손목 스트랩을 쓰고, 주변을 확인한 뒤 던지세요.</p>
+    </div>
+    <button id="go">시작하기</button>
+  </div>
+</div>
+<script>
+(()=>{
+const $=s=>document.querySelector(s);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const cv=$('#cv'),ctx=cv.getContext('2d');
+const W=360,H=520,LX=80,RX=280,CX=180,PR=8,BR=12,BY=495;
+const dpr=Math.min(window.devicePixelRatio||1,2);
+cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);
+let pins=[],ball=null,rolls=[],cur=[],frame=0,state='over',frames=0,settle=0,before=10,cap=null,drag=null,last=0;
+const msg=t=>{$('#msg').textContent=t};
+
+function mkPins(){pins=[];for(let r=0;r<4;r++)for(let i=0;i<=r;i++){const x=CX+(i-r/2)*26,y=175-r*22;pins.push({x,y,hx:x,hy:y,vx:0,vy:0,down:false,gone:false})}}
+
+function collide(a,b,ra,rb,ma,mb){
+  const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy),min=ra+rb;
+  if(d>=min||d===0)return;
+  const nx=dx/d,ny=dy/d,ov=min-d,tm=ma+mb;
+  a.x-=nx*ov*mb/tm;a.y-=ny*ov*mb/tm;b.x+=nx*ov*ma/tm;b.y+=ny*ov*ma/tm;
+  const rv=(b.vx-a.vx)*nx+(b.vy-a.vy)*ny;
+  if(rv>0)return;
+  const j=-1.75*rv/(1/ma+1/mb);
+  a.vx-=j*nx/ma;a.vy-=j*ny/ma;b.vx+=j*nx/mb;b.vy+=j*ny/mb;
+}
+
+function step(dt){
+  if(ball&&ball.alive){
+    if(!ball.g&&ball.y<400)ball.vx+=ball.hook*0.035*dt;
+    ball.x+=ball.vx*dt;ball.y+=ball.vy*dt;
+    if(!ball.g&&(ball.x<LX+4||ball.x>RX-4)){ball.g=true;ball.x=ball.x<CX?LX-10:RX+10;ball.vx=0}
+    if(ball.y<58)ball.alive=false;
+  }
+  const lv=pins.filter(p=>!p.gone),f=Math.pow(.985,dt);
+  for(const p of lv){
+    p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=f;p.vy*=f;
+    if(Math.hypot(p.vx,p.vy)<.03)p.vx=p.vy=0;
+    if(Math.hypot(p.x-p.hx,p.y-p.hy)>9)p.down=true;
+    if(p.x<LX-16||p.x>RX+16||p.y<48){p.down=true;p.gone=true;p.vx=p.vy=0}
+    if(ball&&ball.alive&&!ball.g)collide(ball,p,BR,PR,8,1);
+  }
+  for(let i=0;i<lv.length;i++)for(let j=i+1;j<lv.length;j++)collide(lv[i],lv[j],PR,PR,1,1);
+}
+
+function launch(power,aim,hook){
+  const sp=2.6+power*6.4,ang=aim*.11;
+  ball={x:CX+ +$('#pos').value,y:BY,vx:sp*Math.sin(ang),vy:-sp*Math.cos(ang),hook,alive:true,g:false};
+  before=pins.filter(p=>!p.down).length;state='rolling';frames=0;settle=0;msg('');
+}
+
+function resolve(){
+  const k=before-pins.filter(p=>!p.down).length;
+  const all=pins.every(p=>p.down),strike=all&&before===10,spare=all&&before<10;
+  ball=null;rolls.push(k);cur.push(k);
+  let reset=false,end=false;const n=cur.length;
+  if(frame<9){if(k===10||n===2)end=true}
+  else if(n===1){if(k===10)reset=true}
+  else if(n===2){if(cur[0]===10){if(k===10)reset=true}else if(cur[0]+k===10)reset=true;else end=true}
+  else end=true;
+  if(end){frame++;cur=[];reset=true}
+  if(frame>=10){state='over';mkPins();render();showEnd();return}
+  if(reset)mkPins();
+  else{pins=pins.filter(p=>!p.down);pins.forEach(p=>{p.x=p.hx;p.y=p.hy;p.vx=p.vy=0})}
+  state='ready';render();
+  msg(strike?'스트라이크!':spare?'스페어!':k===0?'거터…':k+'개 쓰러뜨렸어요');
+}
+
+function calc(){
+  const r=rolls,out=[];let i=0,cum=0,ok=true;
+  for(let f=0;f<10;f++){
+    const o={m:[],s:''};out.push(o);
+    if(i>=r.length){ok=false;continue}
+    if(f<9){
+      if(r[i]===10){
+        o.m=['X'];const b1=r[i+1],b2=r[i+2];
+        if(ok&&b1!=null&&b2!=null){cum+=10+b1+b2;o.s=cum}else ok=false;
+        i+=1;
+      }else{
+        const a=r[i],b=r[i+1];o.m=[a||'-'];
+        if(b==null){ok=false;i+=1;continue}
+        const sp=a+b===10;o.m.push(sp?'/':(b||'-'));
+        if(sp){const c=r[i+2];if(ok&&c!=null){cum+=10+c;o.s=cum}else ok=false}
+        else if(ok){cum+=a+b;o.s=cum}
+        i+=2;
+      }
+    }else{
+      const t=r.slice(i);
+      o.m=t.map((v,k)=>v===10?'X':((k===1||(k===2&&t[0]===10))&&t[k-1]!==10&&t[k-1]+v===10)?'/':(v||'-'));
+      const done=t.length===3||(t.length===2&&t[0]+t[1]<10);
+      if(done&&ok){cum+=t.reduce((x,y)=>x+y,0);o.s=cum}
+    }
+  }
+  return out;
+}
+
+function render(){
+  const sc=calc();
+  $('#sb').innerHTML=sc.map((o,f)=>`<div class="f${f===frame&&state!=='over'?' on':''}"><div class="m">${o.m.join(' ')}</div><div class="s">${o.s}</div></div>`).join('');
+  const nums=sc.map(o=>o.s).filter(x=>x!=='');
+  $('#tot').textContent=nums.length?nums[nums.length-1]:0;
+}
+
+function showEnd(){
+  $('#ovt').textContent='게임 종료';
+  $('#ovb').innerHTML='<p>최종 점수는 <b>'+$('#tot').textContent+'점</b>이에요.</p>';
+  $('#go').textContent='다시 하기';
+  $('#ov').hidden=false;
+}
+
+function newGame(){rolls=[];cur=[];frame=0;mkPins();state='ready';render();msg('버튼을 누른 채 스윙하세요')}
+
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle='#2a2f35';ctx.fillRect(LX-20,40,20,H-40);ctx.fillRect(RX,40,20,H-40);
+  const g=ctx.createLinearGradient(LX,0,RX,0);
+  g.addColorStop(0,'#c58a4a');g.addColorStop(.5,'#e3b576');g.addColorStop(1,'#c58a4a');
+  ctx.fillStyle=g;ctx.fillRect(LX,40,RX-LX,H-40);
+  ctx.strokeStyle='rgba(90,55,20,.16)';ctx.lineWidth=1;
+  for(let x=LX+20;x<RX;x+=20){ctx.beginPath();ctx.moveTo(x,40);ctx.lineTo(x,H);ctx.stroke()}
+  ctx.fillStyle='rgba(90,55,20,.35)';
+  for(let i=-3;i<=3;i++){const x=CX+i*26,y=330+Math.abs(i)*14;ctx.beginPath();ctx.moveTo(x,y-9);ctx.lineTo(x-5,y+3);ctx.lineTo(x+5,y+3);ctx.fill()}
+  ctx.fillStyle='#e8366d';ctx.fillRect(LX,470,RX-LX,3);
+  ctx.fillStyle='#10161b';ctx.fillRect(LX-20,0,RX-LX+40,48);
+  for(const p of pins){
+    ctx.globalAlpha=p.down?.25:1;
+    ctx.fillStyle='#fafafa';ctx.strokeStyle='#8a8f94';ctx.lineWidth=1;
+    ctx.beginPath();ctx.arc(p.x,p.y,PR,0,7);ctx.fill();ctx.stroke();
+    ctx.strokeStyle='#e8366d';ctx.lineWidth=2;
+    ctx.beginPath();ctx.arc(p.x,p.y,PR*.5,0,7);ctx.stroke();
+  }
+  ctx.globalAlpha=1;
+  let b=ball&&ball.alive?ball:(state==='ready'?{x:CX+ +$('#pos').value,y:BY}:null);
+  if(b){
+    const rg=ctx.createRadialGradient(b.x-4,b.y-4,2,b.x,b.y,BR);
+    rg.addColorStop(0,'#6a7bd6');rg.addColorStop(1,'#141a3c');
+    ctx.fillStyle=rg;ctx.beginPath();ctx.arc(b.x,b.y,BR,0,7);ctx.fill();
+    ctx.fillStyle='#070a1c';
+    [[-3,-4],[3,-4],[0,3]].forEach(([dx,dy])=>{ctx.beginPath();ctx.arc(b.x+dx,b.y+dy,1.8,0,7);ctx.fill()});
+  }
+}
+
+function loop(t){
+  const df=Math.min(2,(t-(last||t))/16.67);last=t;
+  if(state==='rolling'&&df>0){
+    const n=Math.ceil(df*3);
+    for(let i=0;i<n;i++)step(df/n);
+    frames+=df;
+    const moving=pins.some(p=>!p.gone&&(p.vx||p.vy));
+    if(!(ball&&ball.alive)&&!moving)settle+=df;else settle=0;
+    if(ball&&ball.alive&&frames>800)ball.alive=false;
+    if(settle>40||frames>1100)resolve();
+  }
+  draw();requestAnimationFrame(loop);
+}
+
+addEventListener('devicemotion',e=>{
+  const a=e.acceleration;if(!a||a.x==null||!cap)return;
+  const m=Math.hypot(a.x,a.y,a.z),gm=e.rotationRate?(e.rotationRate.gamma||0):0;
+  cap.s.push({t:performance.now(),x:a.x,m,g:gm});
+  cap.pk=Math.max(cap.pk,m);
+  $('#mb').style.width=Math.min(100,cap.pk/22*100)+'%';
+});
+
+function release(c){
+  const now=performance.now(),s=c.s.filter(x=>now-x.t<600);
+  if(s.length<4){msg('센서 값이 없어요. 화면을 위로 드래그해 던져 보세요.');return}
+  let pk=s[0];for(const x of s)if(x.m>pk.m)pk=x;
+  const power=clamp((pk.m-4)/18,0,1);
+  if(power<.06){msg('스윙이 약해요. 더 크게 휘둘러 보세요.');return}
+  const near=s.filter(x=>Math.abs(x.t-pk.t)<100);
+  const ax=near.reduce((a,x)=>a+x.x,0)/near.length;
+  let tw=0;for(let k=1;k<s.length;k++)if(now-s[k].t<350)tw+=s[k].g*(s[k].t-s[k-1].t)/1000;
+  const sg=$('#inv').checked?-1:1;
+  launch(power,clamp(ax/7,-1,1)*sg,clamp(tw/90,-1,1)*sg);
+}
+
+const hold=$('#hold');
+hold.addEventListener('pointerdown',e=>{
+  if(state!=='ready')return;
+  hold.setPointerCapture(e.pointerId);cap={s:[],pk:0};
+  hold.classList.add('on');$('#mb').style.width='0';msg('스윙!');
+});
+const endHold=()=>{if(!cap)return;const c=cap;cap=null;hold.classList.remove('on');release(c);setTimeout(()=>{$('#mb').style.width='0'},600)};
+hold.addEventListener('pointerup',endHold);
+hold.addEventListener('pointercancel',endHold);
+hold.addEventListener('contextmenu',e=>e.preventDefault());
+
+cv.addEventListener('pointerdown',e=>{
+  if(state!=='ready')return;
+  cv.setPointerCapture(e.pointerId);drag=[{t:performance.now(),x:e.clientX,y:e.clientY}];
+});
+cv.addEventListener('pointermove',e=>{if(drag)drag.push({t:performance.now(),x:e.clientX,y:e.clientY})});
+cv.addEventListener('pointerup',()=>{
+  if(!drag)return;const d=drag;drag=null;
+  const now=performance.now(),p=d.filter(q=>now-q.t<150);
+  if(p.length<2)return;
+  const a=p[0],b=p[p.length-1],dt=Math.max(16,b.t-a.t);
+  const vy=-(b.y-a.y)/dt,vx=(b.x-a.x)/dt;
+  if(vy<.3){msg('위로 빠르게 드래그하세요');return}
+  launch(clamp((Math.hypot(vx,vy)-.3)/2.2,0,1),clamp(vx/vy*1.5,-1,1),0);
+});
+
+$('#go').onclick=async()=>{
+  try{
+    if(typeof DeviceMotionEvent!=='undefined'&&typeof DeviceMotionEvent.requestPermission==='function'){
+      const r=await DeviceMotionEvent.requestPermission();
+      if(r!=='granted')msg('모션 권한이 꺼져 있어요. 화면 드래그로 던질 수 있어요.');
+    }
+  }catch(e){msg('모션 센서를 쓸 수 없어요. 화면 드래그로 던져 보세요.')}
+  $('#ov').hidden=true;newGame();
+};
+
+mkPins();render();requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
