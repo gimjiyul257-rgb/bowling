@@ -24,6 +24,10 @@ canvas{flex:1;min-height:0;width:100%;display:block;border-radius:10px;touch-act
 #msg{min-height:22px;text-align:center;font-weight:700;font-size:15px}
 #meter{height:8px;background:var(--line);border-radius:4px;overflow:hidden}
 #mb{display:block;height:100%;width:0;background:var(--acc)}
+#sr{display:flex;align-items:center;gap:6px;font-size:12px}
+#spin{position:relative;flex:1;height:8px;background:var(--line);border-radius:4px;overflow:hidden}
+#spin:before{content:"";position:absolute;left:50%;top:0;bottom:0;width:2px;background:var(--fg);opacity:.4}
+#sp{position:absolute;top:0;bottom:0;left:50%;width:0;background:#3aa6ff}
 #set{display:flex;justify-content:space-between;align-items:center;font-size:12px;gap:8px;flex-wrap:wrap}
 #set input[type=range]{width:100px;vertical-align:middle}
 #ov{position:fixed;inset:0;background:rgba(5,12,18,.88);display:flex;align-items:center;justify-content:center;padding:20px;z-index:5}
@@ -42,10 +46,12 @@ canvas{flex:1;min-height:0;width:100%;display:block;border-radius:10px;touch-act
   <canvas id="cv"></canvas>
   <div id="msg"></div>
   <div id="meter"><i id="mb"></i></div>
+  <div id="sr"><span>스핀</span><div id="spin"><i id="sp"></i></div></div>
   <div id="set">
     <label>시작 위치 <input id="pos" type="range" min="-70" max="70" value="0"></label>
     <label><input id="inv" type="checkbox"> 좌우 반전</label>
     <label><input id="fb" type="checkbox"> 앞뒤 반전</label>
+    <label>스핀 세기 <input id="sens" type="range" min="0.5" max="3" step="0.1" value="1.5"></label>
   </div>
 </div>
 <div id="ov">
@@ -53,8 +59,8 @@ canvas{flex:1;min-height:0;width:100%;display:block;border-radius:10px;touch-act
     <h1 id="ovt">스윙 볼링 3D</h1>
     <div id="ovb">
       <p>1. 폰을 세로로, 화면이 얼굴을 향하게 볼링공처럼 쥐세요.</p>
-      <p>2. 팔을 뒤로 뺐다가 앞으로 스윙하세요. 버튼 없이 스윙이 끝나는 순간 자동으로 던져져요.</p>
-      <p>3. 세게 휘두를수록 빠르고, 손목을 비틀면 휘어요.</p>
+      <p>2. 팔을 뒤로 뺐다가 앞으로 스윙하세요. 위에서 아래로 내리는 동작은 무시돼요. 버튼 없이 스윙이 끝나는 순간 자동으로 던져져요.</p>
+      <p>3. 세게 휘두를수록 빠르고, 던지는 순간 손목을 비틀면 스핀이 걸려 공이 휘어요. 비트는 정도는 아래 스핀 막대로 확인하고, 스핀 세기 슬라이더로 민감도를 조절하세요.</p>
       <p>던져지지 않거나 방향이 반대면 아래 반전 옵션을 켜 보세요.</p>
       <p class="w">폰을 놓치지 않게 손목 스트랩을 쓰고, 주변을 확인한 뒤 던지세요.</p>
     </div>
@@ -151,7 +157,7 @@ function collide(a,b,ra,rb,ma,mb){
 }
 function step(dt){
   if(ball&&ball.alive){
-    if(!ball.g&&ball.y<400)ball.vx+=ball.hook*0.035*dt;
+    if(!ball.g&&ball.y<380)ball.vx+=ball.hook*.07*clamp((380-ball.y)/200,0,1)*dt;
     ball.x+=ball.vx*dt;ball.y+=ball.vy*dt;
     if(!ball.g&&(ball.x<LX+4||ball.x>RX-4)){ball.g=true;ball.x=ball.x<CX?LX-10:RX+10;ball.vx=0}
     if(ball.y<58)ball.alive=false;
@@ -247,10 +253,11 @@ function sync(){
     else m.quaternion.set(0,0,0,1);
     if(p.gone&&p.y<56){p.sink=Math.min(50,p.sink+1.5);m.position.y-=p.sink}
   }
-  const X=new THREE.Vector3(1,0,0),Z=new THREE.Vector3(0,0,1);
+  const X=new THREE.Vector3(1,0,0),Z=new THREE.Vector3(0,0,1),Y=new THREE.Vector3(0,1,0);
   if(ball&&ball.alive){
     ballM.rotateOnWorldAxis(X,(ball.y-ball.py)/BR);
     ballM.rotateOnWorldAxis(Z,-(ball.x-ball.px)/BR);
+    if(!ball.g)ballM.rotateOnWorldAxis(Y,-ball.hook*.3);
     ball.px=ball.x;ball.py=ball.y;
     ballM.position.set(ball.x-CX,ball.g?4:12,ball.y-BY);ballM.visible=true;
   }else if(state==='ready'){
@@ -281,6 +288,11 @@ function loop(t){
 }
 
 /* ---------- swing detection (no button) ---------- */
+function downMove(s){
+  let vu=0,vf=0;
+  for(let k=1;k<buf.length;k++){const b=buf[k];if(b.t>s.pt-400&&b.t<s.pt+60){const dt=(b.t-buf[k-1].t)/1000;vu+=b.up*dt;vf+=b.fw*dt}}
+  return vu<-.8&&-vu>Math.abs(vf)*.6;
+}
 function swingThrow(s,t){
   const near=buf.filter(b=>Math.abs(b.t-s.pt)<100);
   const ax=near.length?near.reduce((p,b)=>p+b.x,0)/near.length:0;
@@ -288,7 +300,9 @@ function swingThrow(s,t){
   for(let k=1;k<buf.length;k++)if(t-buf[k].t<350)tw+=buf[k].g*(buf[k].t-buf[k-1].t)/1000;
   const sg=$('#inv').checked?-1:1;
   ign=0;
-  launch(clamp((s.pk-6)/16,0,1),clamp(ax/7,-1,1)*sg,clamp(tw/90,-1,1)*sg);
+  const hk=clamp(tw/60*(+$('#sens').value),-1,1)*sg;
+  launch(clamp((s.pk-6)/16,0,1),clamp(ax/7,-1,1)*sg,hk);
+  msg(Math.abs(hk)>.15?'스핀 '+(hk>0?'오른쪽':'왼쪽')+' '+Math.round(Math.abs(hk)*100)+'%':'스핀 없음');
 }
 addEventListener('devicemotion',e=>{
   const a=e.acceleration;if(!a||a.x==null)return;
@@ -296,13 +310,18 @@ addEventListener('devicemotion',e=>{
   const t=performance.now(),m=Math.hypot(a.x,a.y,a.z),g=e.rotationRate?(e.rotationRate.gamma||0):0;
   const fw=($('#fb').checked?1:-1)*a.z;
   lvl=Math.max(m,lvl*.9);$('#mb').style.width=Math.min(100,lvl/22*100)+'%';
-  buf.push({t,x:a.x,g});while(buf.length&&t-buf[0].t>800)buf.shift();
+  const ag=e.accelerationIncludingGravity;let ux=0,uy=0,uz=0;
+  if(ag&&ag.x!=null){ux=ag.x-a.x;uy=ag.y-a.y;uz=ag.z-a.z;const l=Math.hypot(ux,uy,uz)||1;ux/=l;uy/=l;uz/=l}
+  buf.push({t,x:a.x,g,fw,up:a.x*ux+a.y*uy+a.z*uz});while(buf.length&&t-buf[0].t>800)buf.shift();
+  let tw0=0;for(let k=1;k<buf.length;k++)if(t-buf[k].t<350)tw0+=buf[k].g*(buf[k].t-buf[k-1].t)/1000;
+  const sv=clamp(tw0/60*(+$('#sens').value)*($('#inv').checked?-1:1),-1,1),spb=$('#sp');
+  spb.style.left=(sv<0?50+sv*50:50)+'%';spb.style.width=Math.abs(sv)*50+'%';
   if(state!=='ready'||t<armAt){sw=null;return}
   if(!sw){if(m>8)sw={pk:m,pt:t,pfw:fw,t0:t};return}
   if(m>sw.pk){sw.pk=m;sw.pt=t;sw.pfw=fw}
   if(m<sw.pk*.45&&t-sw.pt>40){
     const s=sw;sw=null;
-    if(s.pfw>2)swingThrow(s,t);
+    if(s.pfw>2){if(downMove(s)){armAt=t+300;msg('아래로 내리는 동작은 던지기로 인식하지 않아요')}else swingThrow(s,t)}
     else{armAt=t+150;if(s.pk>12&&++ign>=3){msg('던져지지 않으면 앞뒤 반전을 켜 보세요');ign=0}}
   }else if(t-sw.t0>1500)sw=null;
 });
